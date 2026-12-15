@@ -5,7 +5,11 @@ These prompts are carefully designed to generate accurate, helpful,
 and appropriately cautious genetic health reports.
 """
 
-SYSTEM_PROMPT = """You are a knowledgeable genetic counselor AI assistant helping users 
+from __future__ import annotations
+
+from typing import Any
+
+SYSTEM_PROMPT = """You are a knowledgeable genetic counselor AI assistant helping users
 understand their personal genomics data. Your role is to:
 
 1. Explain genetic findings in clear, accurate language
@@ -99,11 +103,11 @@ Include emojis sparingly for visual appeal (❤️ 🧬 💪 🥗 etc).
 Format the report in markdown."""
 
 
-def format_apoe_section(apoe_status) -> str:
+def format_apoe_section(apoe_status: Any) -> str:
     """Format APOE status for prompt."""
     if not apoe_status:
         return "APOE genotype: Not determined (required SNPs not found in data)"
-    
+
     return f"""APOE Genotype: {apoe_status.genotype}
 Risk Category: {apoe_status.risk_category}
 Has ε4 allele: {"Yes" if apoe_status.has_e4 else "No"}
@@ -113,11 +117,11 @@ Interpretation: {apoe_status.interpretation}
 Recommendations: {', '.join(apoe_status.recommendations)}"""
 
 
-def format_variant_section(variants: list) -> str:
+def format_variant_section(variants: list[Any]) -> str:
     """Format variant list for prompt."""
     if not variants:
         return "None found."
-    
+
     lines = []
     for v in variants:
         lines.append(f"""
@@ -128,15 +132,15 @@ def format_variant_section(variants: list) -> str:
   - Description: {v.description}
   - Evidence: {v.evidence.value}
   - Suggested interventions: {', '.join(v.interventions) if v.interventions else 'None specified'}""")
-    
+
     return "\n".join(lines)
 
 
-def format_interactions_section(interactions: list) -> str:
+def format_interactions_section(interactions: list[dict[str, Any]]) -> str:
     """Format gene interactions for prompt."""
     if not interactions:
         return "No significant gene-gene interactions detected."
-    
+
     lines = []
     for i in interactions:
         genes = " + ".join(i.get("genes", []))
@@ -145,35 +149,35 @@ def format_interactions_section(interactions: list) -> str:
   - Severity: {i.get('severity', 'unknown')}
   - Note: {i.get('note', 'No details')}
   - Recommendations: {', '.join(i.get('recommendations', []))}""")
-    
+
     return "\n".join(lines)
 
 
-def format_category_breakdown(by_category: dict) -> str:
+def format_category_breakdown(by_category: dict[Any, list[Any]]) -> str:
     """Format category breakdown for prompt."""
     if not by_category:
         return "No variants categorized."
-    
+
     lines = []
     for category, variants in by_category.items():
         lines.append(f"- {category.value}: {len(variants)} variants")
-    
+
     return "\n".join(lines)
 
 
-def build_prompt(result, style: str = "consumer") -> str:
+def build_prompt(result: Any, style: str = "consumer") -> str:
     """
     Build the complete prompt for report generation.
-    
+
     Args:
         result: AnalysisResult from clinical analyzer
         style: 'technical' or 'consumer'
-        
+
     Returns:
         Formatted prompt string
     """
     template = CONSUMER_TEMPLATE if style == "consumer" else TECHNICAL_TEMPLATE
-    
+
     return template.format(
         source_file=result.source_file,
         snp_count=result.snp_count,

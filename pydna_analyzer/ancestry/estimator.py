@@ -8,6 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pydna_analyzer.ancestry.reference_data import AIMDatabase
+from pydna_analyzer.core.genotypes import normalize_genotype
 
 
 @dataclass
@@ -79,14 +80,19 @@ class AncestryEstimator:
         """
         pop_names = aim_database.get_population_names()
         aim_rsids = aim_database.get_aim_rsids()
-        shared_rsids = sorted(set(genotypes.keys()) & aim_rsids)
+        valid_genotypes: dict[str, str] = {}
+        for rsid in sorted(set(genotypes.keys()) & aim_rsids):
+            norm = normalize_genotype(genotypes[rsid])
+            if norm is not None:
+                valid_genotypes[rsid] = norm
 
+        shared_rsids = sorted(valid_genotypes.keys())
         n_snps = len(shared_rsids)
         n_pops = len(pop_names)
         matrix = np.zeros((n_snps, n_pops), dtype=np.float64)
 
         for i, rsid in enumerate(shared_rsids):
-            gt = genotypes[rsid]
+            gt = valid_genotypes[rsid]
             effect_allele = aim_database.get_effect_allele(rsid)
             if effect_allele is None:
                 continue
@@ -111,7 +117,7 @@ class AncestryEstimator:
         def neg_log_likelihood(q: NDArray[np.float64]) -> float:
             mixture = likelihood_matrix @ q
             mixture = np.maximum(mixture, self.EPSILON)
-            return -np.sum(np.log(mixture))
+            return float(-np.sum(np.log(mixture)))
 
         constraints = {"type": "eq", "fun": lambda q: np.sum(q) - 1.0}
         bounds = [(0.0, 1.0)] * n_pops
@@ -127,7 +133,9 @@ class AncestryEstimator:
             options={"maxiter": 1000, "ftol": 1e-12},
         )
 
-        proportions = np.maximum(opt_result.x, 0.0)
+        proportions: NDArray[np.float64] = np.asarray(
+            np.maximum(opt_result.x, 0.0), dtype=np.float64
+        )
         proportions /= proportions.sum()
         self._last_converged = bool(opt_result.success)
         return proportions
@@ -167,14 +175,18 @@ class AncestryEstimator:
         if len(genotypes) == 0:
             return self._empty_result(aim_database)
 
-        # Build likelihood matrix
+        # Build likelihood matrix (filters to valid matched AIM genotypes)
         likelihood_matrix, pop_names = self._build_likelihood_matrix(genotypes, aim_database)
+        n_matched = likelihood_matrix.shape[0]
+        if n_matched == 0:
+            return self._empty_result(aim_database)
 
-        # Optimize proportions
+        # Optimize proportions and record point-estimate convergence before bootstrap
         proportions = self._optimize_proportions(likelihood_matrix)
+        point_converged = self._last_converged
 
         # Bootstrap CI (skip if too few SNPs)
-        if len(genotypes) >= 5:
+        if n_matched >= 5:
             ci_low, ci_high = self._bootstrap_confidence(
                 likelihood_matrix, n_bootstrap=n_bootstrap
             )
@@ -207,16 +219,16 @@ class AncestryEstimator:
             top_regions[pr.region] = top_regions.get(pr.region, 0.0) + pr.proportion
 
         interpretation = self._generate_interpretation(
-            pop_results, top_regions, len(genotypes), len(aim_database.aims)
+            pop_results, top_regions, n_matched, len(aim_database.aims)
         )
 
         return AncestryResult(
             populations=pop_results,
-            snps_used=len(genotypes),
+            snps_used=n_matched,
             snps_available=len(aim_database.aims),
-            coverage=len(genotypes) / len(aim_database.aims),
+            coverage=n_matched / len(aim_database.aims),
             log_likelihood=log_likelihood,
-            convergence=self._last_converged,
+            convergence=point_converged,
             top_regions=top_regions,
             interpretation=interpretation,
         )

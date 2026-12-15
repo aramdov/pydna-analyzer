@@ -7,21 +7,24 @@ Modern command-line interface for personal genomics analysis.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
 from rich.panel import Panel
-from rich.table import Table
-from rich.text import Text
 from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.table import Table
 
 from pydna_analyzer import __version__
-from pydna_analyzer.core.data_loader import load_dna_data, DataFormat
-from pydna_analyzer.clinical.analyzer import ClinicalAnalyzer, AnalysisResult
-from pydna_analyzer.clinical.variants import RiskLevel, Category
+from pydna_analyzer.clinical.analyzer import AnalysisResult, ClinicalAnalyzer
+from pydna_analyzer.clinical.variants import Category, RiskLevel
+from pydna_analyzer.core.data_loader import DataFormat, load_dna_data
 from pydna_analyzer.reports.html_report import generate_html_report
 from pydna_analyzer.reports.json_export import export_to_json
+
+if TYPE_CHECKING:
+    from pydna_analyzer.ancestry.estimator import AncestryResult
+    from pydna_analyzer.pharmacogenomics import PGxResult
 
 app = typer.Typer(
     name="pydna-analyzer",
@@ -51,7 +54,7 @@ CATEGORY_ICONS = {
 }
 
 
-def version_callback(value: bool):
+def version_callback(value: bool) -> None:
     """Show version and exit."""
     if value:
         console.print(f"[bold blue]PyDNA Analyzer[/] version {__version__}")
@@ -68,7 +71,7 @@ def main(
         is_eager=True,
         help="Show version",
     ),
-):
+) -> None:
     """PyDNA Analyzer: Comprehensive personal genomics toolkit."""
     pass
 
@@ -80,13 +83,13 @@ def analyze(
         help="Path to DNA data file (AncestryDNA, 23andMe, MyHeritage, or VCF)",
         exists=True,
     ),
-    format: Optional[str] = typer.Option(
+    format: str | None = typer.Option(
         None,
         "--format",
         "-f",
         help="Data format (auto-detected if not specified): ancestrydna, 23andme, myheritage, vcf",
     ),
-    output: Optional[Path] = typer.Option(
+    output: Path | None = typer.Option(
         None,
         "--output",
         "-o",
@@ -118,25 +121,25 @@ def analyze(
         "--ai-style",
         help="AI report style: 'technical', 'consumer', or 'both'",
     ),
-    ai_provider: Optional[str] = typer.Option(
+    ai_provider: str | None = typer.Option(
         None,
         "--ai-provider",
         help="LLM provider: 'openai' or 'anthropic' (auto-detected if not set)",
     ),
-    ai_model: Optional[str] = typer.Option(
+    ai_model: str | None = typer.Option(
         None,
         "--ai-model",
         help="LLM model name to use with the selected provider",
     ),
-    ai_output: Optional[Path] = typer.Option(
+    ai_output: Path | None = typer.Option(
         None,
         "--ai-output",
         help="Output path for AI report (defaults to console)",
     ),
-):
+) -> None:
     """
     Analyze DNA data for clinical variants.
-    
+
     Examples:
         pydna-analyzer analyze AncestryDNA.txt
         pydna-analyzer analyze 23andme.txt --html -o report.html
@@ -148,10 +151,10 @@ def analyze(
     if format:
         try:
             data_format = DataFormat(format.lower())
-        except ValueError:
+        except ValueError as e:
             console.print(f"[red]Unknown format: {format}[/]")
-            raise typer.Exit(1)
-    
+            raise typer.Exit(1) from e
+
     # Load data
     with Progress(
         SpinnerColumn(),
@@ -164,11 +167,11 @@ def analyze(
             dataset = load_dna_data(filepath, data_format)
         except Exception as e:
             console.print(f"[red]Error loading file: {e}[/]")
-            raise typer.Exit(1)
-    
+            raise typer.Exit(1) from e
+
     if not quiet:
         console.print(f"[green]✓[/] Loaded {dataset.snp_count:,} SNPs from {filepath.name}")
-    
+
     # Analyze
     with Progress(
         SpinnerColumn(),
@@ -179,21 +182,21 @@ def analyze(
         progress.add_task("Analyzing clinical variants...", total=None)
         analyzer = ClinicalAnalyzer()
         result = analyzer.analyze(dataset)
-    
+
     if not quiet:
         console.print(f"[green]✓[/] Found {result.variants_found} clinical variants")
-    
+
     # Output results
     if json_output or (output and output.suffix == '.json'):
         output_path = output or Path("pydna_analyzer_results.json")
         export_to_json(result, output_path)
         console.print(f"[green]✓[/] Results saved to {output_path}")
-    
+
     if html or (output and output.suffix == '.html'):
         output_path = output if output and output.suffix == '.html' else Path("pydna_analyzer_report.html")
         generate_html_report(result, output_path)
         console.print(f"[green]✓[/] HTML report saved to {output_path}")
-    
+
     # Generate AI report if requested
     if ai_report:
         _generate_ai_report(
@@ -204,7 +207,7 @@ def analyze(
             output_path=ai_output,
             quiet=quiet,
         )
-    
+
     # Print summary to console
     if not quiet and not json_output and not ai_report:
         _print_summary(result)
@@ -213,30 +216,30 @@ def analyze(
 def _generate_ai_report(
     result: AnalysisResult,
     style: str,
-    provider: Optional[str],
-    model: Optional[str],
-    output_path: Optional[Path],
+    provider: str | None,
+    model: str | None,
+    output_path: Path | None,
     quiet: bool,
-):
+) -> None:
     """Generate AI-powered natural language report."""
-    from pydna_analyzer.ai import AIReportGenerator, ReportStyle, LLMProvider, get_client
-    
+    from pydna_analyzer.ai import AIReportGenerator, LLMProvider, ReportStyle, get_client
+
     # Validate style
     valid_styles = ["technical", "consumer", "both"]
     if style not in valid_styles:
         console.print(f"[red]Invalid AI style: {style}. Choose from: {', '.join(valid_styles)}[/]")
         raise typer.Exit(1)
-    
+
     # Get LLM client
     try:
         llm_provider = None
         if provider:
             try:
                 llm_provider = LLMProvider(provider.lower())
-            except ValueError:
+            except ValueError as e:
                 console.print(f"[red]Unknown provider: {provider}. Choose 'openai' or 'anthropic'[/]")
-                raise typer.Exit(1)
-        
+                raise typer.Exit(1) from e
+
         client = get_client(provider=llm_provider, model=model)
 
         if not quiet:
@@ -244,24 +247,24 @@ def _generate_ai_report(
             console.print(
                 f"[green]✓[/] Using {client.provider.value.title()}{model_text} for AI report"
             )
-    
+
     except ValueError as e:
         console.print(f"[red]AI Error: {e}[/]")
         console.print("[dim]Set OPENAI_API_KEY or ANTHROPIC_API_KEY environment variable[/]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
     except ImportError as e:
         console.print(f"[red]Missing dependency: {e}[/]")
         console.print("[dim]Install with: uv add openai  or  uv add anthropic[/]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from e
+
     generator = AIReportGenerator(client)
-    
+
     # Generate report(s)
     if style == "both":
         styles_to_generate = [ReportStyle.TECHNICAL, ReportStyle.CONSUMER]
     else:
         styles_to_generate = [ReportStyle.TECHNICAL if style == "technical" else ReportStyle.CONSUMER]
-    
+
     for report_style in styles_to_generate:
         with Progress(
             SpinnerColumn(),
@@ -274,8 +277,8 @@ def _generate_ai_report(
                 report = generator.generate(result, style=report_style)
             except Exception as e:
                 console.print(f"[red]Error generating AI report: {e}[/]")
-                raise typer.Exit(1)
-        
+                raise typer.Exit(1) from e
+
         if output_path:
             # Append style suffix if generating both
             if style == "both":
@@ -284,8 +287,8 @@ def _generate_ai_report(
                 final_path = output_path.parent / f"{stem}_{report_style.value}{suffix}"
             else:
                 final_path = output_path
-            
-            with open(final_path, "w") as f:
+
+            with final_path.open("w") as f:
                 f.write(report)
             console.print(f"[green]✓[/] {report_style.value.title()} AI report saved to {final_path}")
         else:
@@ -300,17 +303,17 @@ def _generate_ai_report(
             console.print(Markdown(report))
 
 
-def _print_summary(result: AnalysisResult):
+def _print_summary(result: AnalysisResult) -> None:
     """Print analysis summary to console."""
     console.print()
-    
+
     # Header
     console.print(Panel.fit(
         "[bold blue]🧬 PyDNA Analyzer Analysis Report[/]",
         border_style="blue",
     ))
     console.print()
-    
+
     # APOE Status
     if result.apoe_status:
         apoe = result.apoe_status
@@ -320,7 +323,7 @@ def _print_summary(result: AnalysisResult):
             "average": "white",
             "reduced": "green",
         }.get(apoe.risk_category, "white")
-        
+
         console.print(Panel(
             f"[bold]APOE Genotype:[/] {apoe.genotype}\n"
             f"[bold]Risk Category:[/] [{risk_color}]{apoe.risk_category.upper()}[/]\n"
@@ -329,7 +332,7 @@ def _print_summary(result: AnalysisResult):
             border_style="blue",
         ))
         console.print()
-    
+
     # Summary table
     table = Table(title="📊 Analysis Summary", show_header=True)
     table.add_column("Metric", style="cyan")
@@ -341,7 +344,7 @@ def _print_summary(result: AnalysisResult):
     table.add_row("Gene interactions detected", str(len(result.gene_interactions)))
     console.print(table)
     console.print()
-    
+
     # High priority findings
     if result.high_priority:
         console.print("[bold red]🚨 HIGH PRIORITY FINDINGS[/]")
@@ -353,7 +356,7 @@ def _print_summary(result: AnalysisResult):
             if r.interaction_notes:
                 console.print(f"     [yellow]⚠ {r.interaction_notes[0]}[/]")
             console.print()
-    
+
     # Gene interactions
     if result.gene_interactions:
         console.print("[bold yellow]⚡ GENE INTERACTIONS DETECTED[/]")
@@ -365,14 +368,14 @@ def _print_summary(result: AnalysisResult):
                 border_style="yellow",
             ))
             console.print()
-    
+
     # Category summary
     console.print("[bold]📁 Findings by Category[/]")
     for category, results in result.by_category.items():
         icon = CATEGORY_ICONS.get(category, "📌")
         high_risk = sum(1 for r in results if r.risk_level in [RiskLevel.HIGH, RiskLevel.ELEVATED])
         console.print(f"  {icon} {category.value.title()}: {len(results)} variants ({high_risk} elevated risk)")
-    
+
     console.print()
     console.print("[dim]Note: This analysis is for educational purposes only. Consult healthcare providers for medical decisions.[/]")
 
@@ -384,7 +387,7 @@ def info(
         help="Path to DNA data file",
         exists=True,
     ),
-):
+) -> None:
     """
     Show information about a DNA data file.
     """
@@ -392,8 +395,8 @@ def info(
         dataset = load_dna_data(filepath)
     except Exception as e:
         console.print(f"[red]Error: {e}[/]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from e
+
     console.print(Panel.fit(
         f"[bold]File:[/] {filepath.name}\n"
         f"[bold]Format:[/] {dataset.format.value}\n"
@@ -403,19 +406,19 @@ def info(
 
 
 @app.command()
-def variants():
+def variants() -> None:
     """
     List all clinical variants in the database.
     """
     from pydna_analyzer.clinical.variants import CLINICAL_VARIANTS
-    
+
     table = Table(title="📚 Clinical Variants Database", show_lines=True)
     table.add_column("rsID", style="cyan")
     table.add_column("Gene", style="green")
     table.add_column("Name")
     table.add_column("Category")
     table.add_column("Evidence")
-    
+
     for rsid, variant in CLINICAL_VARIANTS.items():
         icon = CATEGORY_ICONS.get(variant.category, "📌")
         evidence_style = "green" if variant.evidence.value == "strong" else "yellow"
@@ -426,7 +429,7 @@ def variants():
             f"{icon} {variant.category.value}",
             f"[{evidence_style}]{variant.evidence.value}[/]",
         )
-    
+
     console.print(table)
     console.print(f"\n[dim]Total: {len(CLINICAL_VARIANTS)} variants[/]")
 
@@ -445,28 +448,28 @@ def prs(
         help="Path to weights file (CSV or PGS Catalog format)",
         exists=True,
     ),
-    name: Optional[str] = typer.Option(
+    name: str | None = typer.Option(
         None,
         "--name",
         "-n",
         help="Name for this score (defaults to filename)",
     ),
-    output: Optional[Path] = typer.Option(
+    output: Path | None = typer.Option(
         None,
         "--output",
         "-o",
         help="Output JSON file path",
     ),
-):
+) -> None:
     """
     Calculate polygenic risk score from weights file.
-    
+
     Examples:
         pydna-analyzer prs my_dna.txt --weights cad_prs.csv
         pydna-analyzer prs data.txt -w heart_disease.csv -n "Heart Disease Risk"
     """
     from pydna_analyzer.polygenic import PRSCalculator
-    
+
     # Load DNA data
     with Progress(
         SpinnerColumn(),
@@ -479,10 +482,10 @@ def prs(
             dataset = load_dna_data(filepath)
         except Exception as e:
             console.print(f"[red]Error loading file: {e}[/]")
-            raise typer.Exit(1)
-    
+            raise typer.Exit(1) from e
+
     console.print(f"[green]✓[/] Loaded {dataset.snp_count:,} SNPs")
-    
+
     # Calculate PRS
     with Progress(
         SpinnerColumn(),
@@ -496,8 +499,8 @@ def prs(
             result = calculator.calculate_from_file(dataset, weights, score_name=name)
         except Exception as e:
             console.print(f"[red]Error calculating PRS: {e}[/]")
-            raise typer.Exit(1)
-    
+            raise typer.Exit(1) from e
+
     # Display results
     console.print()
     console.print(Panel.fit(
@@ -505,12 +508,12 @@ def prs(
         border_style="blue",
     ))
     console.print()
-    
+
     # Results table
     table = Table(show_header=False, box=None)
     table.add_column("Metric", style="cyan")
     table.add_column("Value", justify="right")
-    
+
     table.add_row("Raw Score", f"{result.raw_score:.4f}")
     if result.normalized_score is not None:
         table.add_row("Z-Score", f"{result.normalized_score:.2f}")
@@ -519,10 +522,10 @@ def prs(
     table.add_row("Risk Category", f"[bold]{result.risk_category.upper()}[/]")
     table.add_row("SNPs Used", f"{result.snps_used} / {result.snps_available}")
     table.add_row("Coverage", result.coverage_percent)
-    
+
     console.print(table)
     console.print()
-    
+
     # Interpretation
     if result.interpretation:
         console.print(Panel(
@@ -530,13 +533,13 @@ def prs(
             title="📝 Interpretation",
             border_style="dim",
         ))
-    
+
     # Coverage warning
     if result.coverage < 0.5:
         console.print()
         console.print("[yellow]⚠ Low coverage warning: Less than 50% of SNPs were found.[/]")
         console.print("[dim]Results may be less accurate. Consider using a more comprehensive genotyping service.[/]")
-    
+
     # Save to JSON if requested
     if output:
         import json
@@ -551,10 +554,10 @@ def prs(
             "coverage": result.coverage,
             "interpretation": result.interpretation,
         }
-        with open(output, "w") as f:
+        with output.open("w") as f:
             json.dump(output_data, f, indent=2)
         console.print(f"\n[green]✓[/] Results saved to {output}")
-    
+
     console.print()
     console.print("[dim]Note: Polygenic scores are for research/educational purposes only.[/]")
 
@@ -566,19 +569,19 @@ def pgx(
         help="Path to DNA data file (AncestryDNA, 23andMe, MyHeritage, or VCF)",
         exists=True,
     ),
-    gene: Optional[str] = typer.Option(
+    gene: str | None = typer.Option(
         None,
         "--gene",
         "-g",
         help="Analyze a single gene (e.g. CYP2C19)",
     ),
-    output: Optional[Path] = typer.Option(
+    output: Path | None = typer.Option(
         None,
         "--output",
         "-o",
         help="Output JSON file path",
     ),
-):
+) -> None:
     """
     Pharmacogenomics analysis: star alleles, metabolizer phenotypes, drug recommendations.
 
@@ -587,7 +590,7 @@ def pgx(
         pydna-analyzer pgx data.txt --gene CYP2C19
         pydna-analyzer pgx data.txt -o pgx_results.json
     """
-    from pydna_analyzer.pharmacogenomics import PGxAnalyzer, MetabolizerPhenotype
+    from pydna_analyzer.pharmacogenomics import PGxAnalyzer
 
     # Load data
     with Progress(
@@ -601,7 +604,7 @@ def pgx(
             dataset = load_dna_data(filepath)
         except Exception as e:
             console.print(f"[red]Error loading file: {e}[/]")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from e
 
     console.print(f"[green]✓[/] Loaded {dataset.snp_count:,} SNPs from {filepath.name}")
 
@@ -672,7 +675,7 @@ def pgx(
         console.print(f"\n[green]✓[/] Results saved to {output}")
 
 
-def _print_pgx_results(result):
+def _print_pgx_results(result: PGxResult) -> None:
     """Print pharmacogenomics results with Rich tables."""
     from pydna_analyzer.pharmacogenomics import MetabolizerPhenotype
 
@@ -769,7 +772,7 @@ def ancestry(
         help="Path to DNA data file (AncestryDNA, 23andMe, MyHeritage, or VCF)",
         exists=True,
     ),
-    output: Optional[Path] = typer.Option(
+    output: Path | None = typer.Option(
         None,
         "--output",
         "-o",
@@ -781,7 +784,7 @@ def ancestry(
         "-b",
         help="Number of bootstrap iterations for confidence intervals",
     ),
-):
+) -> None:
     """
     Experimental ancestry approximation from DNA data.
 
@@ -809,7 +812,7 @@ def ancestry(
             dataset = load_dna_data(filepath)
         except Exception as e:
             console.print(f"[red]Error loading file: {e}[/]")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from e
 
     console.print(f"[green]✓[/] Loaded {dataset.snp_count:,} SNPs from {filepath.name}")
     console.print(
@@ -874,7 +877,7 @@ def ancestry(
         console.print(f"\n[green]✓[/] Results saved to {output}")
 
 
-def _print_ancestry_results(result: "AncestryResult") -> None:  # noqa: F821
+def _print_ancestry_results(result: AncestryResult) -> None:
     """Print ancestry estimation results with Rich tables."""
     console.print()
     console.print(
@@ -937,7 +940,7 @@ def serve(
     host: str = typer.Option("127.0.0.1", "--host", help="Host to bind to"),
     port: int = typer.Option(8000, "--port", "-p", help="Port to bind to"),
     reload: bool = typer.Option(False, "--reload", help="Enable auto-reload for development"),
-):
+) -> None:
     """
     Start the PyDNA Analyzer REST API server.
 
@@ -948,20 +951,20 @@ def serve(
     """
     try:
         import uvicorn
-    except ImportError:
+    except ImportError as e:
         console.print("[red]Missing dependency: uvicorn[/]")
         console.print("[dim]Install with: uv sync --extra api[/]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
     try:
         from pydna_analyzer.api import create_app  # noqa: F401
-    except ImportError:
+    except ImportError as e:
         console.print("[red]Missing dependency: fastapi[/]")
         console.print("[dim]Install with: uv sync --extra api[/]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
     console.print(f"[bold blue]🧬 PyDNA Analyzer API[/] starting on http://{host}:{port}")
-    console.print("[dim]API docs: http://{}:{}/docs[/]".format(host, port))
+    console.print(f"[dim]API docs: http://{host}:{port}/docs[/]")
 
     uvicorn.run(
         "pydna_analyzer.api:create_app",

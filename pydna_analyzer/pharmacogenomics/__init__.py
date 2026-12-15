@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from pydna_analyzer.core.data_loader import DNADataset
+from pydna_analyzer.core.genotypes import normalize_genotype, reverse_complement
 
 # =============================================================================
 # Enums
@@ -180,6 +181,12 @@ GENE_DEFINITIONS: dict[str, GeneDefinition] = {
         relevant_rsids=["rs1800460", "rs1142345"],
         star_alleles=[
             StarAlleleDefinition(
+                name="*3A",
+                defining_snps={"rs1800460": "A", "rs1142345": "C"},
+                activity_score=0.0,
+                function="no function",
+            ),
+            StarAlleleDefinition(
                 name="*3B",
                 defining_snps={"rs1800460": "A"},
                 activity_score=0.0,
@@ -214,6 +221,43 @@ GENE_DEFINITIONS: dict[str, GeneDefinition] = {
         phenotype_thresholds={},
     ),
 }
+
+# Forward-strand (ref, alt) allele pairs for all curated PGx SNPs (all non-palindromic)
+SNP_ALLELE_PAIRS: dict[str, tuple[str, str]] = {
+    "rs1799853": ("C", "T"),
+    "rs1057910": ("A", "C"),
+    "rs4244285": ("G", "A"),
+    "rs4986893": ("G", "A"),
+    "rs12248560": ("C", "T"),
+    "rs3892097": ("G", "A"),
+    "rs1065852": ("G", "A"),
+    "rs1800460": ("G", "A"),
+    "rs1142345": ("T", "C"),
+    "rs9923231": ("G", "A"),
+    "rs4680": ("G", "A"),
+}
+
+
+def _normalize_pgx_genotype(rsid: str, gt: str | None) -> str | None:
+    """Normalize a PGx genotype, handling no-calls and unambiguous reverse-strand calls."""
+    norm = normalize_genotype(gt)
+    if norm is None:
+        return None
+
+    pair = SNP_ALLELE_PAIRS.get(rsid)
+    if pair is None:
+        return norm
+
+    expected = {pair[0], pair[1]}
+    if set(norm) <= expected:
+        return norm
+
+    comp = reverse_complement(norm)
+    if comp is not None and set(comp) <= expected:
+        return comp
+
+    return norm
+
 
 # Single-SNP genotype-to-phenotype maps
 VKORC1_PHENOTYPE_MAP: dict[str, MetabolizerPhenotype] = {
@@ -543,7 +587,7 @@ class PGxAnalyzer:
         snps_missing = 0
 
         for rsid in gene_def.relevant_rsids:
-            gt = dataset.get_genotype(rsid)
+            gt = _normalize_pgx_genotype(rsid, dataset.get_genotype(rsid))
             genotypes[rsid] = gt
             if gt is not None:
                 snps_tested += 1
@@ -636,6 +680,11 @@ class PGxAnalyzer:
             f"{gene_def.gene} {diplotype_str}: {phenotype.value} "
             f"(activity score {activity_score:.1f})."
         )
+        if gene_def.gene == "TPMT" and diplotype_str == "*1/*3A":
+            interpretation += (
+                " Note: Unphased double heterozygosity (rs1800460 + rs1142345) is called "
+                "as *1/*3A (most common); rare *3B/*3C in trans cannot be excluded without phasing."
+            )
         if snps_missing > 0:
             interpretation += (
                 f" Note: {snps_missing} of {len(gene_def.relevant_rsids)} "
@@ -664,20 +713,43 @@ class PGxAnalyzer:
     ) -> tuple[str, str]:
         """Call diplotype from observed genotypes.
 
-        For unphased consumer data, we count variant alleles per star allele definition
-        and assign *1 (wild-type) as default. When multiple variant alleles are detected,
-        we assume they are on different chromosomes (most likely for unphased data).
+        For unphased consumer data, multi-SNP haplotypes (such as TPMT *3A) are
+        matched before single-SNP alleles, consuming variant-allele counts as they
+        are assigned. Remaining copies default to *1 (wild-type).
 
         Returns:
             Tuple of (allele1, allele2) star allele names.
         """
-        # Count variant alleles observed for each star allele
-        variant_alleles_found: list[str] = []
-
+        remaining_counts: dict[tuple[str, str], int] = {}
         for star_allele in gene_def.star_alleles:
-            count = self._count_variant_alleles(star_allele, genotypes)
-            for _ in range(count):
-                variant_alleles_found.append(star_allele.name)
+            for rsid, variant_allele in star_allele.defining_snps.items():
+                key = (rsid, variant_allele)
+                if key not in remaining_counts:
+                    gt = genotypes.get(rsid)
+                    if gt is None:
+                        remaining_counts[key] = 0
+                    else:
+                        remaining_counts[key] = sum(1 for base in gt[:2] if base == variant_allele)
+
+        variant_alleles_found: list[str] = []
+        ordered_alleles = sorted(
+            gene_def.star_alleles,
+            key=lambda sa: len(sa.defining_snps),
+            reverse=True,
+        )
+
+        for star_allele in ordered_alleles:
+            if not star_allele.defining_snps:
+                continue
+            copies = min(
+                remaining_counts.get((rsid, alt), 0)
+                for rsid, alt in star_allele.defining_snps.items()
+            )
+            if copies > 0:
+                for _ in range(copies):
+                    variant_alleles_found.append(star_allele.name)
+                for rsid, alt in star_allele.defining_snps.items():
+                    remaining_counts[(rsid, alt)] -= copies
 
         # Assign diplotype
         if len(variant_alleles_found) == 0:

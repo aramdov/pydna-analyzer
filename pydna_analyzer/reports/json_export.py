@@ -5,25 +5,24 @@ JSON export for analysis results.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from datetime import datetime
-from dataclasses import asdict
+from pathlib import Path
+from typing import Any
 
-from pydna_analyzer.clinical.analyzer import AnalysisResult
+from pydna_analyzer.clinical.analyzer import AnalysisResult, VariantResult
 
 
-def export_to_json(result: AnalysisResult, output_path: Path):
+def export_to_json(result: AnalysisResult, output_path: Path) -> None:
     """
     Export analysis results to JSON.
-    
+
     Args:
         result: AnalysisResult to export
         output_path: Path for output JSON file
     """
     from pydna_analyzer import __version__
-    
-    # Convert dataclasses to dicts
-    def serialize_variant(v):
+
+    def serialize_variant(v: VariantResult) -> dict[str, Any]:
         return {
             "rsid": v.rsid,
             "gene": v.gene,
@@ -41,8 +40,8 @@ def export_to_json(result: AnalysisResult, output_path: Path):
             "has_interactions": v.has_interactions,
             "interaction_notes": v.interaction_notes,
         }
-    
-    output = {
+
+    output: dict[str, Any] = {
         "metadata": {
             "version": __version__,
             "generated_at": datetime.now().isoformat(),
@@ -69,8 +68,7 @@ def export_to_json(result: AnalysisResult, output_path: Path):
             for cat, variants in result.by_category.items()
         },
     }
-    
-    # Add APOE status
+
     if result.apoe_status:
         apoe = result.apoe_status
         output["apoe_status"] = {
@@ -86,7 +84,7 @@ def export_to_json(result: AnalysisResult, output_path: Path):
             "is_e4_homozygous": apoe.is_e4_homozygous,
             "has_e2": apoe.has_e2,
         }
-    
+
     output_path = Path(output_path)
-    with open(output_path, 'w') as f:
+    with output_path.open("w") as f:
         json.dump(output, f, indent=2)

@@ -1,15 +1,14 @@
 """Tests for DNA data loaders."""
 
-import pytest
 from pathlib import Path
 
+import pytest
+
 from pydna_analyzer.core.data_loader import (
-    load_dna_data,
-    detect_format,
     DataFormat,
     DNADataset,
-    AncestryDNALoader,
-    TwentyThreeMeLoader,
+    detect_format,
+    load_dna_data,
 )
 
 
@@ -119,3 +118,51 @@ class TestLoadDNAData:
         """Should raise error for missing file."""
         with pytest.raises((FileNotFoundError, ValueError)):
             load_dna_data(Path("/nonexistent/file.txt"))
+
+    def test_myheritage_result_column(self, tmp_path):
+        """MyHeritage CSV with RSID,CHROMOSOME,POSITION,RESULT should load cleanly."""
+        content = (
+            "##fileformat=MyHeritage\n"
+            "RSID,CHROMOSOME,POSITION,RESULT\n"
+            '"rs429358","19","45411941","TT"\n'
+            '"rs7412","19","45412079","CC"\n'
+        )
+        fp = tmp_path / "myheritage.csv"
+        fp.write_text(content)
+        dataset = load_dna_data(fp)
+        assert dataset.format == DataFormat.MY_HERITAGE
+        assert dataset.snp_count == 2
+        assert dataset.get_genotype("rs429358") == "TT"
+        assert "allele1" in dataset.dataframe.columns
+        assert "allele2" in dataset.dataframe.columns
+
+    def test_ancestrydna_uncommented_header(self, tmp_path):
+        """AncestryDNA file with uncommented rsid header row should load cleanly."""
+        content = (
+            "#AncestryDNA raw data download\n"
+            "rsid\tchromosome\tposition\tallele1\tallele2\n"
+            "rs429358\t19\t45411941\tT\tT\n"
+            "rs7412\t19\t45412079\tC\tC\n"
+        )
+        fp = tmp_path / "ancestry_header.txt"
+        fp.write_text(content)
+        dataset = load_dna_data(fp)
+        assert dataset.snp_count == 2
+        assert dataset.get_genotype("rs429358") == "TT"
+
+    def test_load_dna_data_vcf_options_and_headers_only(self, tmp_path, multi_sample_vcf_content):
+        """load_dna_data should forward VCF sample/include_filtered and handle empty VCFs."""
+        fp = tmp_path / "multi.vcf"
+        fp.write_text(multi_sample_vcf_content)
+        dataset = load_dna_data(fp, sample="HG00096")
+        assert dataset.get_genotype("rs429358") == "CC"
+
+        empty_vcf = tmp_path / "empty.vcf"
+        empty_vcf.write_text(
+            "##fileformat=VCFv4.3\n"
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSAMPLE1\n"
+        )
+        empty_ds = load_dna_data(empty_vcf)
+        assert empty_ds.snp_count == 0
+        assert empty_ds.get_genotype("rs429358") is None
+        assert empty_ds.get_rsids() == set()

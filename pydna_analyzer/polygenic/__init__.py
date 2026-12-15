@@ -7,15 +7,15 @@ SNP weight files (e.g., from PGS Catalog).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Optional
 
-import numpy as np
 import pandas as pd
 
 from pydna_analyzer.core.data_loader import DNADataset
+from pydna_analyzer.core.genotypes import is_palindromic, normalize_genotype, reverse_complement
 
 
 class PRSNormalization(str, Enum):
@@ -33,9 +33,9 @@ class SNPWeight:
     rsid: str
     effect_allele: str
     weight: float
-    other_allele: Optional[str] = None
-    chromosome: Optional[str] = None
-    position: Optional[int] = None
+    other_allele: str | None = None
+    chromosome: str | None = None
+    position: int | None = None
 
 
 @dataclass
@@ -44,8 +44,8 @@ class PRSResult:
 
     score_name: str
     raw_score: float
-    normalized_score: Optional[float] = None
-    percentile: Optional[float] = None
+    normalized_score: float | None = None
+    percentile: float | None = None
     risk_category: str = "unknown"
     snps_used: int = 0
     snps_available: int = 0
@@ -68,7 +68,7 @@ class PRSWeightLoader:
         rsid_col: str = "rsid",
         effect_allele_col: str = "effect_allele",
         weight_col: str = "weight",
-        other_allele_col: Optional[str] = None,
+        other_allele_col: str | None = None,
     ) -> list[SNPWeight]:
         """
         Load weights from CSV file.
@@ -116,6 +116,15 @@ class PRSWeightLoader:
                     weight_col = alt
                     break
 
+        missing_cols = [
+            col for col in (rsid_col, effect_allele_col, weight_col) if col not in df.columns
+        ]
+        if missing_cols:
+            raise ValueError(
+                f"Weights CSV missing required column(s): {', '.join(missing_cols)}. "
+                f"Found columns: {', '.join(df.columns)}"
+            )
+
         weights = []
         for _, row in df.iterrows():
             other_allele = None
@@ -144,7 +153,7 @@ class PRSWeightLoader:
         filepath = Path(filepath)
 
         # Skip header lines starting with #
-        with open(filepath) as f:
+        with filepath.open() as f:
             skip_rows = 0
             for line in f:
                 if line.startswith("#"):
@@ -188,10 +197,10 @@ class PRSCalculator:
     Example:
         >>> from pydna_analyzer import load_dna_data
         >>> from pydna_analyzer.polygenic import PRSCalculator
-        >>> 
+        >>>
         >>> dataset = load_dna_data("my_dna.txt")
         >>> calculator = PRSCalculator()
-        >>> 
+        >>>
         >>> # Load weights and calculate
         >>> result = calculator.calculate_from_file(
         ...     dataset,
@@ -204,9 +213,9 @@ class PRSCalculator:
 
     def __init__(
         self,
-        population_mean: Optional[float] = None,
-        population_std: Optional[float] = None,
-    ):
+        population_mean: float | None = None,
+        population_std: float | None = None,
+    ) -> None:
         """
         Initialize calculator.
 
@@ -214,6 +223,8 @@ class PRSCalculator:
             population_mean: Mean score in reference population (for z-score)
             population_std: Standard deviation in reference population
         """
+        if population_std is not None and population_std <= 0:
+            raise ValueError("population_std must be positive")
         self.population_mean = population_mean
         self.population_std = population_std
 
@@ -247,14 +258,18 @@ class PRSCalculator:
         missing_snps = []
 
         for snp_weight in weights:
-            genotype = dataset.get_genotype(snp_weight.rsid)
+            genotype = normalize_genotype(dataset.get_genotype(snp_weight.rsid))
 
-            if genotype is None or genotype in ("--", "00", "NC", ""):
+            if genotype is None:
                 missing_snps.append(snp_weight.rsid)
                 continue
 
             # Calculate dosage (count of effect allele)
-            dosage = self._calculate_dosage(genotype, snp_weight.effect_allele)
+            dosage = self._calculate_dosage(
+                genotype,
+                snp_weight.effect_allele,
+                other_allele=snp_weight.other_allele,
+            )
             raw_score += dosage * snp_weight.weight
             snps_used += 1
 
@@ -265,11 +280,11 @@ class PRSCalculator:
         normalized_score = None
         percentile = None
         if self.population_mean is not None and self.population_std is not None:
+            if self.population_std <= 0:
+                raise ValueError("population_std must be positive")
             normalized_score = (raw_score - self.population_mean) / self.population_std
-            # Approximate percentile from z-score (assuming normal distribution)
-            from scipy import stats
-
-            percentile = stats.norm.cdf(normalized_score) * 100
+            # Normal CDF using stdlib math.erf (no scipy dependency required)
+            percentile = 0.5 * (1.0 + math.erf(normalized_score / math.sqrt(2.0))) * 100.0
 
         # Determine risk category
         risk_category = self._categorize_risk(normalized_score, percentile)
@@ -296,7 +311,7 @@ class PRSCalculator:
         self,
         dataset: DNADataset,
         weights_file: Path | str,
-        score_name: Optional[str] = None,
+        score_name: str | None = None,
         file_format: str = "auto",
     ) -> PRSResult:
         """
@@ -319,12 +334,9 @@ class PRSCalculator:
         # Detect format
         if file_format == "auto":
             # Check if it's PGS Catalog format (has # header)
-            with open(weights_file) as f:
+            with weights_file.open() as f:
                 first_line = f.readline()
-                if first_line.startswith("#"):
-                    file_format = "pgs"
-                else:
-                    file_format = "csv"
+                file_format = "pgs" if first_line.startswith("#") else "csv"
 
         # Load weights
         if file_format == "pgs":
@@ -334,13 +346,22 @@ class PRSCalculator:
 
         return self.calculate(dataset, weights, score_name)
 
-    def _calculate_dosage(self, genotype: str, effect_allele: str) -> int:
+    def _calculate_dosage(
+        self,
+        genotype: str,
+        effect_allele: str,
+        other_allele: str | None = None,
+    ) -> int:
         """
         Calculate dosage (0, 1, or 2) of effect allele in genotype.
+
+        When ``other_allele`` is provided for a non-palindromic SNP, reverse-strand
+        genotypes are automatically complemented before counting.
 
         Args:
             genotype: Two-character genotype (e.g., "AG", "CC")
             effect_allele: The allele to count
+            other_allele: Optional alternate/reference allele for strand disambiguation
 
         Returns:
             Count of effect allele (0, 1, or 2)
@@ -348,17 +369,19 @@ class PRSCalculator:
         genotype = genotype.upper()
         effect_allele = effect_allele.upper()
 
-        count = 0
-        for allele in genotype:
-            if allele == effect_allele:
-                count += 1
+        if other_allele and not is_palindromic(effect_allele, other_allele):
+            expected = {effect_allele, other_allele.upper()}
+            if not set(genotype).issubset(expected):
+                comp = reverse_complement(genotype)
+                if comp is not None and set(comp).issubset(expected):
+                    genotype = comp
 
-        return count
+        return sum(1 for allele in genotype if allele == effect_allele)
 
     def _categorize_risk(
         self,
-        normalized_score: Optional[float],
-        percentile: Optional[float],
+        normalized_score: float | None,
+        percentile: float | None,
     ) -> str:
         """Categorize risk based on score or percentile."""
         if percentile is not None:
@@ -392,8 +415,8 @@ class PRSCalculator:
         self,
         score_name: str,
         raw_score: float,
-        normalized_score: Optional[float],
-        percentile: Optional[float],
+        normalized_score: float | None,
+        percentile: float | None,
         coverage: float,
     ) -> str:
         """Generate human-readable interpretation."""
@@ -423,7 +446,7 @@ class PRSCalculator:
 def calculate_prs(
     dataset: DNADataset,
     weights_file: Path | str,
-    score_name: Optional[str] = None,
+    score_name: str | None = None,
 ) -> PRSResult:
     """
     Calculate a polygenic risk score.
@@ -439,7 +462,7 @@ def calculate_prs(
     Example:
         >>> from pydna_analyzer import load_dna_data
         >>> from pydna_analyzer.polygenic import calculate_prs
-        >>> 
+        >>>
         >>> data = load_dna_data("my_dna.txt")
         >>> result = calculate_prs(data, "cad_weights.csv")
         >>> print(f"Score: {result.raw_score:.3f}, Coverage: {result.coverage_percent}")

@@ -1,10 +1,9 @@
 """Tests for clinical variant analyzer."""
 
-import pytest
 
+from pydna_analyzer.clinical.analyzer import AnalysisResult, ClinicalAnalyzer
+from pydna_analyzer.clinical.variants import Category, RiskLevel
 from pydna_analyzer.core.data_loader import load_dna_data
-from pydna_analyzer.clinical.analyzer import ClinicalAnalyzer, AnalysisResult
-from pydna_analyzer.clinical.variants import RiskLevel, Category
 
 
 class TestClinicalAnalyzer:
@@ -105,6 +104,21 @@ rs1048943\t15\t75011876\tT\tT
         assert by_rsid["rs1801260"].risk_level == RiskLevel.NORMAL
         assert by_rsid["rs1048943"].matched_genotype == "AA"
         assert by_rsid["rs1048943"].risk_level == RiskLevel.NORMAL
+
+    def test_nocall_genotype_marked_unknown(self, tmp_path):
+        """No-call genotypes (e.g. -- or 00) should produce RiskLevel.UNKNOWN."""
+        content = (
+            "#AncestryDNA raw data download\n"
+            "#rsid\tchromosome\tposition\tallele1\tallele2\n"
+            "rs1801133\t1\t11856378\t-\t-\n"
+        )
+        fp = tmp_path / "nocall.txt"
+        fp.write_text(content)
+        dataset = load_dna_data(fp)
+        result = ClinicalAnalyzer().analyze(dataset)
+        assert len(result.variant_results) == 1
+        assert result.variant_results[0].risk_level == RiskLevel.UNKNOWN
+        assert result.variant_results[0].matched_genotype is None
 
 
 class TestVariantResult:

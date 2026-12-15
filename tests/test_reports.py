@@ -286,6 +286,27 @@ class TestGenerateHtmlReport:
 
         assert f"PyDNA Analyzer v{__version__}" in html
 
+    def test_html_is_offline_with_inline_svg_charts(self, tmp_path, sample_analysis_result):
+        """HTML report must not load external CDN scripts and should embed inline SVGs."""
+        output = tmp_path / "report.html"
+        generate_html_report(sample_analysis_result, output)
+        html = output.read_text()
+
+        assert "cdn.plot.ly" not in html
+        assert "<script src=" not in html
+        assert "<svg " in html
+        assert "showTab('high', this)" in html
+
+    def test_html_escapes_xss_in_source_file(self, tmp_path, sample_analysis_result):
+        """Jinja2 autoescaping should escape HTML/script payloads in source_file."""
+        sample_analysis_result.source_file = '<script>alert("xss")</script>.txt'
+        output = tmp_path / "xss.html"
+        generate_html_report(sample_analysis_result, output)
+        html = output.read_text()
+
+        assert '<script>alert("xss")</script>' not in html
+        assert "&lt;script&gt;alert(&#34;xss&#34;)&lt;/script&gt;" in html
+
 
 # =============================================================================
 # JSON Export Tests

@@ -13,7 +13,6 @@ Categories:
 from __future__ import annotations
 
 from enum import Enum
-from typing import Optional
 
 from pydantic import BaseModel
 
@@ -62,10 +61,10 @@ class ClinicalVariant(BaseModel):
     genotypes: dict[str, GenotypeInfo]
     evidence: EvidenceLevel
     interventions: list[str]
-    
+
     # Optional gene interaction info
-    interacts_with: Optional[list[str]] = None
-    interaction_effect: Optional[str] = None
+    interacts_with: list[str] | None = None
+    interaction_effect: str | None = None
 
 
 # ============================================================================
@@ -696,7 +695,7 @@ CLINICAL_VARIANTS: dict[str, ClinicalVariant] = {
 }
 
 
-def get_variant(rsid: str) -> Optional[ClinicalVariant]:
+def get_variant(rsid: str) -> ClinicalVariant | None:
     """Get a clinical variant by rsID."""
     return CLINICAL_VARIANTS.get(rsid)
 

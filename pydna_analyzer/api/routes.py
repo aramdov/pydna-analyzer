@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from enum import Enum
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
@@ -16,17 +17,21 @@ from pydna_analyzer.api.schemas import (
     resolve_weights_input,
 )
 
+if TYPE_CHECKING:
+    from pydna_analyzer.clinical.analyzer import AnalysisResult, VariantResult
+    from pydna_analyzer.pharmacogenomics import PGxResult
+
 router = APIRouter()
 
 
 @router.get("/health")
-def health():
+def health() -> dict[str, str]:
     """Health check endpoint."""
     return {"status": "ok", "version": __version__}
 
 
 @router.post("/info")
-async def info(resolved: ResolvedFile = Depends(resolve_file_input)):  # noqa: B008
+async def info(resolved: ResolvedFile = Depends(resolve_file_input)) -> dict[str, Any]:
     """Return basic information about a DNA data file."""
     from pydna_analyzer.core.data_loader import load_dna_data
 
@@ -44,7 +49,7 @@ async def info(resolved: ResolvedFile = Depends(resolve_file_input)):  # noqa: B
 
 
 @router.get("/variants")
-def variants():
+def variants() -> dict[str, Any]:
     """Return all clinical variants from the database."""
     from pydna_analyzer.clinical.variants import CLINICAL_VARIANTS
 
@@ -64,7 +69,7 @@ def variants():
     }
 
 
-def _deep_serialize(obj: object) -> object:
+def _deep_serialize(obj: Any) -> Any:
     """Recursively convert Enums to .value in nested dicts/lists."""
     if isinstance(obj, Enum):
         return obj.value
@@ -75,12 +80,13 @@ def _deep_serialize(obj: object) -> object:
     return obj
 
 
-def _serialize_analysis_result(result) -> dict:
+def _serialize_analysis_result(result: AnalysisResult) -> dict[str, Any]:
     """Serialize an AnalysisResult dataclass to a JSON-safe dict."""
     from pydna_analyzer.clinical.apoe import APOEResult
 
-    def _serialize_variant(vr) -> dict:
-        return _deep_serialize(dataclasses.asdict(vr))
+    def _serialize_variant(vr: VariantResult) -> dict[str, Any]:
+        serialized: dict[str, Any] = _deep_serialize(dataclasses.asdict(vr))
+        return serialized
 
     variant_results = [_serialize_variant(vr) for vr in result.variant_results]
     by_category = {
@@ -109,9 +115,9 @@ def _serialize_analysis_result(result) -> dict:
 
 @router.post("/analyze")
 async def analyze(
-    resolved: ResolvedFile = Depends(resolve_file_input),  # noqa: B008
+    resolved: ResolvedFile = Depends(resolve_file_input),
     format: str = Query("json", alias="format"),
-):
+) -> Any:
     """Analyze a DNA file for clinical variants."""
     from pydna_analyzer.clinical.analyzer import ClinicalAnalyzer
     from pydna_analyzer.core.data_loader import load_dna_data
@@ -147,7 +153,7 @@ async def analyze(
         cleanup_temp(resolved)
 
 
-def _serialize_pgx_result(result) -> dict:
+def _serialize_pgx_result(result: PGxResult) -> dict[str, Any]:
     """Serialize a PGxResult dataclass to a JSON-safe dict."""
     return {
         "gene_results": [
@@ -180,9 +186,9 @@ def _serialize_pgx_result(result) -> dict:
 
 @router.post("/pgx")
 async def pgx(
-    resolved: ResolvedFile = Depends(resolve_file_input),  # noqa: B008
+    resolved: ResolvedFile = Depends(resolve_file_input),
     gene: str | None = Query(None),
-):
+) -> dict[str, Any]:
     """Run pharmacogenomics analysis on a DNA file."""
     from pydna_analyzer.core.data_loader import load_dna_data
     from pydna_analyzer.pharmacogenomics import PGxAnalyzer, PGxResult
@@ -219,10 +225,10 @@ async def pgx(
 
 @router.post("/prs")
 async def prs(
-    resolved: ResolvedFile = Depends(resolve_file_input),  # noqa: B008
-    weights_resolved: ResolvedFile = Depends(resolve_weights_input),  # noqa: B008
+    resolved: ResolvedFile = Depends(resolve_file_input),
+    weights_resolved: ResolvedFile = Depends(resolve_weights_input),
     name: str | None = None,
-):
+) -> dict[str, Any]:
     """Calculate a Polygenic Risk Score from a DNA file and weights CSV."""
     from pydna_analyzer.core.data_loader import load_dna_data
     from pydna_analyzer.polygenic import PRSCalculator
@@ -253,9 +259,9 @@ async def prs(
 
 @router.post("/ancestry")
 async def ancestry(
-    resolved: ResolvedFile = Depends(resolve_file_input),  # noqa: B008
+    resolved: ResolvedFile = Depends(resolve_file_input),
     bootstrap: int = Query(100, ge=10, le=10000),
-):
+) -> dict[str, Any]:
     """Return an experimental ancestry approximation from a DNA file."""
     from pydna_analyzer.ancestry import AncestryAnalyzer
     from pydna_analyzer.core.data_loader import load_dna_data

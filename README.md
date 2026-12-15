@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.10+-blue.svg" alt="Python 3.10+"></a>
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11+-blue.svg" alt="Python 3.11+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License: MIT"></a>
   <a href="https://github.com/aramdov/pydna-analyzer/issues"><img src="https://img.shields.io/github/issues/aramdov/pydna-analyzer" alt="Issues"></a>
 </p>
@@ -32,7 +32,7 @@ PyDNA Analyzer analyzes your raw DNA data from services like **AncestryDNA**, **
 | 📊 **Interactive Reports** | Beautiful HTML reports with charts and tables |
 | 🌍 **Experimental Ancestry Approximation** | Coarse ancestry approximation from a small AIM panel; results are experimental and may be inaccurate |
 | 🌐 **REST API** | Local FastAPI server for AI agents, scripts, and integrations |
-| ✅ **Comprehensive Tests** | 222 tests covering all modules |
+| ✅ **Comprehensive Tests** | 250 tests covering all modules |
 
 ## 🚀 Quick Start
 

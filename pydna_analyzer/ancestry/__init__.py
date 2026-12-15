@@ -10,6 +10,7 @@ from __future__ import annotations
 from pydna_analyzer.ancestry.estimator import AncestryEstimator, AncestryResult, PopulationResult
 from pydna_analyzer.ancestry.reference_data import AIMDatabase
 from pydna_analyzer.core.data_loader import DNADataset
+from pydna_analyzer.core.genotypes import normalize_genotype
 
 
 class AncestryAnalyzer:
@@ -28,8 +29,8 @@ class AncestryAnalyzer:
 
         genotypes: dict[str, str] = {}
         for rsid in overlap:
-            gt = dataset.get_genotype(rsid)
-            if gt is not None and gt not in ("--", "00", "NC", ""):
+            gt = normalize_genotype(dataset.get_genotype(rsid))
+            if gt is not None:
                 genotypes[rsid] = gt
 
         return self._estimator.estimate(

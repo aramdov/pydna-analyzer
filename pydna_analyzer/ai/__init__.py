@@ -6,10 +6,10 @@ using OpenAI or Anthropic LLMs.
 """
 
 from pydna_analyzer.ai.client import (
+    AnthropicClient,
     LLMClient,
     LLMProvider,
     OpenAIClient,
-    AnthropicClient,
     get_client,
 )
 from pydna_analyzer.ai.report_generator import (

@@ -113,6 +113,88 @@ class TestDiplotypeCaller:
         assert result.confidence == "moderate"
         assert result.snps_missing > 0
 
+    def test_tpmt_double_het_calls_star1_star3a(self, tmp_path):
+        """TPMT double heterozygote (rs1800460 GA + rs1142345 TC) should call *1/*3A (IM)."""
+        from pydna_analyzer.core.data_loader import load_dna_data
+
+        content = (
+            "#AncestryDNA raw data download\n"
+            "#rsid\tchromosome\tposition\tallele1\tallele2\n"
+            "rs1800460\t6\t18139228\tG\tA\n"
+            "rs1142345\t6\t18130918\tT\tC\n"
+        )
+        fp = tmp_path / "tpmt_3a.txt"
+        fp.write_text(content)
+        dataset = load_dna_data(fp)
+        result = self.analyzer.analyze_gene(dataset, "TPMT")
+        assert result is not None
+        assert result.diplotype == "*1/*3A"
+        assert result.phenotype == MetabolizerPhenotype.INTERMEDIATE
+        assert result.activity_score == 1.0
+
+    def test_tpmt_double_hom_calls_star3a_star3a(self, tmp_path):
+        """TPMT double homozygote (rs1800460 AA + rs1142345 CC) should call *3A/*3A (PM)."""
+        from pydna_analyzer.core.data_loader import load_dna_data
+
+        content = (
+            "#AncestryDNA raw data download\n"
+            "#rsid\tchromosome\tposition\tallele1\tallele2\n"
+            "rs1800460\t6\t18139228\tA\tA\n"
+            "rs1142345\t6\t18130918\tC\tC\n"
+        )
+        fp = tmp_path / "tpmt_3a_hom.txt"
+        fp.write_text(content)
+        dataset = load_dna_data(fp)
+        result = self.analyzer.analyze_gene(dataset, "TPMT")
+        assert result is not None
+        assert result.diplotype == "*3A/*3A"
+        assert result.phenotype == MetabolizerPhenotype.POOR
+        assert result.activity_score == 0.0
+
+    def test_nocall_snps_counted_as_missing(self, tmp_path):
+        """No-call genotypes (-- or 00) should be counted as missing, not tested."""
+        from pydna_analyzer.core.data_loader import load_dna_data
+
+        content = (
+            "#AncestryDNA raw data download\n"
+            "#rsid\tchromosome\tposition\tallele1\tallele2\n"
+            "rs4244285\t10\t96541616\t-\t-\n"
+            "rs4986893\t10\t96540410\t0\t0\n"
+            "rs12248560\t10\t96521657\tC\tC\n"
+        )
+        fp = tmp_path / "pgx_nocall.txt"
+        fp.write_text(content)
+        dataset = load_dna_data(fp)
+        result = self.analyzer.analyze_gene(dataset, "CYP2C19")
+        assert result is not None
+        assert result.snps_tested == 1
+        assert result.snps_missing == 2
+        assert result.confidence == "moderate"
+
+    def test_reverse_strand_pgx_genotypes(self, tmp_path):
+        """Reverse-strand calls for VKORC1 and CYP2C19*2 should be normalized."""
+        from pydna_analyzer.core.data_loader import load_dna_data
+
+        content = (
+            "#AncestryDNA raw data download\n"
+            "#rsid\tchromosome\tposition\tallele1\tallele2\n"
+            "rs9923231\t16\t31107689\tT\tT\n"
+            "rs4244285\t10\t96541616\tT\tT\n"
+        )
+        fp = tmp_path / "pgx_rev.txt"
+        fp.write_text(content)
+        dataset = load_dna_data(fp)
+
+        vkorc1 = self.analyzer.analyze_gene(dataset, "VKORC1")
+        assert vkorc1 is not None
+        assert vkorc1.diplotype == "AA"
+        assert vkorc1.phenotype == MetabolizerPhenotype.HIGH_SENSITIVITY
+
+        cyp2c19 = self.analyzer.analyze_gene(dataset, "CYP2C19")
+        assert cyp2c19 is not None
+        assert cyp2c19.diplotype == "*2/*2"
+        assert cyp2c19.phenotype == MetabolizerPhenotype.POOR
+
 
 # =============================================================================
 # TestPhenotypePredictor — activity score to phenotype mapping

@@ -42,11 +42,12 @@ class AIMDatabase:
         aim = self.aims.get(rsid)
         if aim is None:
             return None
-        return aim["frequencies"].get(population)
+        val = aim["frequencies"].get(population)
+        return float(val) if val is not None else None
 
     def get_effect_allele(self, rsid: str) -> str | None:
         """Get the effect allele for an AIM."""
         aim = self.aims.get(rsid)
         if aim is None:
             return None
-        return aim["effect_allele"]
+        return str(aim["effect_allele"])

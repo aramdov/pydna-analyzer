@@ -1,10 +1,9 @@
 """Tests for APOE genotyping."""
 
 import pytest
-from pathlib import Path
 
+from pydna_analyzer.clinical.apoe import determine_apoe_from_dataset
 from pydna_analyzer.core.data_loader import load_dna_data
-from pydna_analyzer.clinical.apoe import determine_apoe_from_dataset, APOEResult
 
 
 class TestAPOEGenotyping:
@@ -63,15 +62,42 @@ rs7412	19	45412079	{a1_7412}	{a2_7412}
         assert result is not None
         assert result.genotype == "e2/e3"
 
-    def test_apoe_e2e4(self, tmp_path):
-        """e2/e4: rs429358=TC, rs7412=CT."""
-        file_path = self._create_apoe_file(tmp_path, "TC", "CT")
+    @pytest.mark.parametrize(
+        ("rs429358", "rs7412"),
+        [("TC", "CT"), ("CT", "CT"), ("TC", "TC"), ("CT", "TC")],
+    )
+    def test_apoe_e2e4_unphased_permutations(self, tmp_path, rs429358, rs7412):
+        """All unphased het orderings for rs429358 + rs7412 should call e2/e4."""
+        file_path = self._create_apoe_file(tmp_path, rs429358, rs7412)
         dataset = load_dna_data(file_path)
         result = determine_apoe_from_dataset(dataset)
 
-        # e2/e4 is a special case - implementation may have trouble with heterozygous cases
-        # Just verify we get a result back
         assert result is not None
+        assert result.genotype == "e2/e4"
+        assert result.has_e2 is True
+        assert result.has_e4 is True
+
+    def test_apoe_reverse_strand_calls(self, tmp_path):
+        """Reverse-strand APOE calls (A/G) should normalize to forward strand (T/C)."""
+        # AA + GG on reverse strand == TT + CC on forward strand -> e3/e3
+        file_path = self._create_apoe_file(tmp_path, "AA", "GG")
+        dataset = load_dna_data(file_path)
+        result = determine_apoe_from_dataset(dataset)
+        assert result is not None
+        assert result.genotype == "e3/e3"
+
+        # AG + GA on reverse strand == TC + CT on forward strand -> e2/e4
+        file_path2 = self._create_apoe_file(tmp_path, "AG", "GA")
+        dataset2 = load_dna_data(file_path2)
+        result2 = determine_apoe_from_dataset(dataset2)
+        assert result2 is not None
+        assert result2.genotype == "e2/e4"
+
+    def test_apoe_nocall_returns_none(self, tmp_path):
+        """No-call genotypes (e.g. -- or 00) should return None."""
+        file_path = self._create_apoe_file(tmp_path, "--", "CC")
+        dataset = load_dna_data(file_path)
+        assert determine_apoe_from_dataset(dataset) is None
 
     def test_apoe_e2e2(self, tmp_path):
         """e2/e2: rs429358=TT, rs7412=TT."""

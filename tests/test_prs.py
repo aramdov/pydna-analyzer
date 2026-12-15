@@ -1,7 +1,7 @@
 """Tests for Polygenic Risk Score calculator."""
 
+
 import pytest
-from pathlib import Path
 
 from pydna_analyzer.core.data_loader import load_dna_data
 from pydna_analyzer.polygenic import (
@@ -147,6 +147,48 @@ rs4680,A,0.10
 
         assert result.snps_used > 0
         assert result.raw_score != 0
+
+    def test_zscore_and_percentile_with_stdlib_erf(self, tmp_path):
+        """Should compute accurate z-score and percentile without scipy."""
+        content = (
+            "#AncestryDNA raw data download\n"
+            "#rsid\tchromosome\tposition\tallele1\tallele2\n"
+            "rs111111\t1\t1000\tA\tA\n"
+        )
+        fp = tmp_path / "prs_norm.txt"
+        fp.write_text(content)
+        dataset = load_dna_data(fp)
+        weights = [SNPWeight(rsid="rs111111", effect_allele="A", weight=0.5)]
+
+        calculator = PRSCalculator(population_mean=0.5, population_std=0.5)
+        result = calculator.calculate(dataset, weights, "Normalized")
+        assert result.normalized_score == pytest.approx(1.0)
+        assert result.percentile == pytest.approx(84.1344746, rel=1e-4)
+
+    def test_non_positive_population_std_raises(self):
+        """Non-positive population_std should raise ValueError."""
+        with pytest.raises(ValueError, match="positive"):
+            PRSCalculator(population_mean=0.0, population_std=0.0)
+
+    def test_reverse_strand_matching_and_palindromic_guard(self, tmp_path):
+        """Non-palindromic SNPs flip when other_allele is given; palindromic SNPs do not."""
+        content = (
+            "#AncestryDNA raw data download\n"
+            "#rsid\tchromosome\tposition\tallele1\tallele2\n"
+            "rs1\t1\t100\tT\tT\n"
+            "rs2\t1\t200\tT\tT\n"
+        )
+        fp = tmp_path / "prs_strand.txt"
+        fp.write_text(content)
+        dataset = load_dna_data(fp)
+        weights = [
+            # Non-palindromic A/G SNP called as TT (reverse strand of AA) -> dosage=2
+            SNPWeight(rsid="rs1", effect_allele="A", other_allele="G", weight=0.5),
+            # Palindromic A/T SNP called as TT -> must NOT flip to AA, dosage=0
+            SNPWeight(rsid="rs2", effect_allele="A", other_allele="T", weight=0.5),
+        ]
+        result = PRSCalculator().calculate(dataset, weights, "Strand Test")
+        assert result.raw_score == pytest.approx(1.0)
 
 
 class TestCalculatePRSConvenience:

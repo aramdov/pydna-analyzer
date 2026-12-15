@@ -229,6 +229,26 @@ class TestAncestryAnalyzer:
         result = analyzer.analyze(dataset)
         assert result.coverage < 0.1
 
+    def test_estimator_ignores_non_aim_and_nocall_genotypes(self):
+        db = AIMDatabase.load()
+        estimator = AncestryEstimator()
+        valid_rsids = list(db.aims.keys())[:6]
+        genotypes = {rsid: db.get_effect_allele(rsid) * 2 for rsid in valid_rsids}
+        genotypes["rs_not_an_aim"] = "AA"
+        genotypes[list(db.aims.keys())[7]] = "--"
+
+        result = estimator.estimate(genotypes, db, n_bootstrap=10)
+        assert result.snps_used == 6
+        assert result.coverage == 6 / len(db.aims)
+
+    def test_estimator_nonempty_without_valid_aims_returns_empty(self):
+        db = AIMDatabase.load()
+        estimator = AncestryEstimator()
+        result = estimator.estimate({"rs_not_an_aim": "AA"}, db, n_bootstrap=10)
+        assert result.snps_used == 0
+        assert result.populations == []
+        assert "insufficient" in result.interpretation.lower()
+
 
 runner = CliRunner()
 
