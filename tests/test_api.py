@@ -241,3 +241,80 @@ class TestErrorHandling:
         filepath.write_text("not dna data")
         response = client.post("/ancestry", data={"file_path": str(filepath)})
         assert response.status_code == 422
+
+
+class TestReportEndpointAndVCFParams:
+    def test_report_json_and_html(
+        self, client, sample_ancestrydna_file, sample_weights_file
+    ):
+        response = client.post(
+            "/report",
+            data={
+                "file_path": str(sample_ancestrydna_file),
+                "weights_path": str(sample_weights_file),
+            },
+            params={"bootstrap": 10},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert "clinical" in data
+        assert "pharmacogenomics" in data
+        assert "ancestry" in data
+        assert data["prs"]["raw_score"] is not None
+
+        html_resp = client.post(
+            "/report",
+            data={"file_path": str(sample_ancestrydna_file)},
+            params={"format": "html", "bootstrap": 10},
+        )
+        assert html_resp.status_code == 200
+        assert "text/html" in html_resp.headers["content-type"]
+        assert "Pharmacogenomics" in html_resp.text
+        assert "<script src=" not in html_resp.text
+
+    def test_vcf_sample_and_include_filtered_query_params(
+        self, client, tmp_path, multi_sample_vcf_content, filtered_vcf_content
+    ):
+        multi_fp = tmp_path / "multi.vcf"
+        multi_fp.write_text(multi_sample_vcf_content)
+        resp_by_name = client.post(
+            "/analyze",
+            data={"file_path": str(multi_fp)},
+            params={"sample": "HG00096"},
+        )
+        assert resp_by_name.status_code == 200
+        by_rsid = {v["rsid"]: v["genotype"] for v in resp_by_name.json()["variant_results"]}
+        assert by_rsid["rs429358"] == "CC"
+
+        resp_by_idx = client.post(
+            "/analyze",
+            data={"file_path": str(multi_fp)},
+            params={"sample": "1"},
+        )
+        assert resp_by_idx.status_code == 200
+        by_rsid_idx = {v["rsid"]: v["genotype"] for v in resp_by_idx.json()["variant_results"]}
+        assert by_rsid_idx["rs429358"] == "CC"
+
+        filt_fp = tmp_path / "filtered.vcf"
+        filt_fp.write_text(filtered_vcf_content)
+        resp_default = client.post("/info", data={"file_path": str(filt_fp)})
+        resp_all = client.post(
+            "/info",
+            data={"file_path": str(filt_fp)},
+            params={"include_filtered": "true"},
+        )
+        assert resp_default.json()["snp_count"] == 2
+        assert resp_all.json()["snp_count"] == 4
+
+    def test_openapi_schema_has_typed_models(self, client):
+        schema = client.get("/openapi.json").json()
+        schemas = schema["components"]["schemas"]
+        for model_name in (
+            "HealthResponse",
+            "InfoResponse",
+            "PGxResponse",
+            "PRSResponse",
+            "AncestryResponse",
+            "FullReportResponse",
+        ):
+            assert model_name in schemas

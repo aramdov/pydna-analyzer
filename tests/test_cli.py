@@ -190,3 +190,84 @@ class TestVersionFlag:
         result = runner.invoke(app, ["--version"])
         assert result.exit_code == 0
         assert "version" in result.output.lower()
+
+
+class TestUnifiedAnalyzeAndVCFFlags:
+    """Tests for analyze --all unified reports and VCF CLI flags."""
+
+    def test_analyze_all_html_and_json(self, sample_ancestrydna_file, tmp_path):
+        html_out = tmp_path / "full.html"
+        result = runner.invoke(
+            app,
+            [
+                "analyze",
+                str(sample_ancestrydna_file),
+                "--all",
+                "--bootstrap",
+                "10",
+                "--html",
+                "-o",
+                str(html_out),
+            ],
+        )
+        assert result.exit_code == 0
+        assert html_out.exists()
+        html = html_out.read_text()
+        assert "Pharmacogenomics" in html
+        assert "Experimental Ancestry Approximation" in html
+        assert "<script src=" not in html
+
+        json_out = tmp_path / "full.json"
+        result_json = runner.invoke(
+            app,
+            [
+                "analyze",
+                str(sample_ancestrydna_file),
+                "--all",
+                "--bootstrap",
+                "10",
+                "--json",
+                "-o",
+                str(json_out),
+            ],
+        )
+        assert result_json.exit_code == 0
+        data = json.loads(json_out.read_text())
+        assert "pharmacogenomics" in data
+        assert "ancestry" in data
+
+    def test_vcf_cli_sample_and_include_filtered(
+        self, tmp_path, multi_sample_vcf_content, filtered_vcf_content
+    ):
+        multi_fp = tmp_path / "multi.vcf"
+        multi_fp.write_text(multi_sample_vcf_content)
+        json_out = tmp_path / "vcf_sample.json"
+        res = runner.invoke(
+            app,
+            ["analyze", str(multi_fp), "--sample", "HG00096", "--json", "-o", str(json_out)],
+        )
+        assert res.exit_code == 0
+        data = json.loads(json_out.read_text())
+        all_variants = (
+            data["variants"]["high_priority"]
+            + data["variants"]["moderate_priority"]
+            + data["variants"]["low_priority"]
+        )
+        by_rsid = {v["rsid"]: v["genotype"] for v in all_variants}
+        assert by_rsid["rs429358"] == "CC"
+
+        filt_fp = tmp_path / "filtered.vcf"
+        filt_fp.write_text(filtered_vcf_content)
+        info_all = runner.invoke(app, ["info", str(filt_fp), "--include-filtered"])
+        assert info_all.exit_code == 0
+        assert "4" in info_all.output
+
+    def test_pgx_cli_json_uses_unified_schema(self, tmp_path, pgx_all_wildtype_content):
+        fp = tmp_path / "pgx.txt"
+        fp.write_text(pgx_all_wildtype_content)
+        out = tmp_path / "pgx.json"
+        res = runner.invoke(app, ["pgx", str(fp), "-o", str(out)])
+        assert res.exit_code == 0
+        data = json.loads(out.read_text())
+        assert "gene_results" in data
+        assert "actionable_count" in data

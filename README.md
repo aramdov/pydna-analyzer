@@ -32,7 +32,7 @@ PyDNA Analyzer analyzes your raw DNA data from services like **AncestryDNA**, **
 | 📊 **Interactive Reports** | Beautiful HTML reports with charts and tables |
 | 🌍 **Experimental Ancestry Approximation** | Coarse ancestry approximation from a small AIM panel; results are experimental and may be inaccurate |
 | 🌐 **REST API** | Local FastAPI server for AI agents, scripts, and integrations |
-| ✅ **Comprehensive Tests** | 250 tests covering all modules |
+| ✅ **Comprehensive Tests** | 258 tests covering all modules |
 
 ## 🚀 Quick Start
 
@@ -76,6 +76,12 @@ pydna-analyzer analyze your_dna_file.txt
 # Generate an HTML report
 pydna-analyzer analyze your_dna_file.txt --html -o report.html
 
+# Full-genome offline report (Clinical + APOE + PGx + Ancestry + optional PRS)
+pydna-analyzer analyze your_dna_file.txt --all --html -o full_report.html
+
+# Multi-sample VCF with sample selection and filtered variants
+pydna-analyzer analyze cohort.vcf --sample NA12878 --include-filtered
+
 # Export to JSON
 pydna-analyzer analyze your_dna_file.txt --json -o results.json
 
@@ -117,6 +123,7 @@ pydna-analyzer serve --reload           # Dev mode
 curl http://localhost:8000/health
 curl http://localhost:8000/variants
 curl -X POST http://localhost:8000/analyze -F "file_path=/path/to/dna.txt"
+curl -X POST "http://localhost:8000/report?format=html" -F "file_path=/path/to/dna.txt"
 curl -X POST http://localhost:8000/pgx -F "file=@AncestryDNA.txt"
 curl -X POST http://localhost:8000/ancestry -F "file=@data.txt"
 

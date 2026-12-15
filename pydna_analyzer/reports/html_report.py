@@ -8,11 +8,17 @@ import math
 from datetime import datetime
 from html import escape
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from jinja2 import Environment
 from markupsafe import Markup
 
 from pydna_analyzer.clinical.analyzer import AnalysisResult
+
+if TYPE_CHECKING:
+    from pydna_analyzer.ancestry.estimator import AncestryResult
+    from pydna_analyzer.pharmacogenomics.models import PGxResult
+    from pydna_analyzer.polygenic import PRSResult
 
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -363,6 +369,130 @@ HTML_TEMPLATE = """
             </div>
         </div>
 
+        {% if pgx_result %}
+        <!-- Pharmacogenomics -->
+        <div class="section">
+            <h2>💊 Pharmacogenomics</h2>
+            <p style="color: var(--muted); margin-bottom: 1rem;">{{ pgx_result.summary }}</p>
+            <div class="card">
+                <table class="variant-table">
+                    <thead>
+                        <tr>
+                            <th>Gene</th>
+                            <th>Diplotype</th>
+                            <th>Phenotype</th>
+                            <th>Activity Score</th>
+                            <th>Confidence</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for gr in pgx_result.gene_results %}
+                        <tr>
+                            <td><strong>{{ gr.gene }}</strong></td>
+                            <td style="font-family: monospace;">{{ gr.diplotype }}</td>
+                            <td>{{ gr.phenotype.value }}</td>
+                            <td>{% if gr.activity_score is not none %}{{ "%.1f" | format(gr.activity_score) }}{% else %}—{% endif %}</td>
+                            <td>{{ gr.confidence }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if pgx_result.all_drug_recommendations %}
+            <div class="card" style="margin-top: 1.5rem;">
+                <h3 style="margin-bottom: 1rem;">Drug Recommendations (CPIC)</h3>
+                <table class="variant-table">
+                    <thead>
+                        <tr>
+                            <th>Drug</th>
+                            <th>Gene</th>
+                            <th>CPIC Level</th>
+                            <th>Recommendation</th>
+                            <th>Alternatives</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for rec in pgx_result.all_drug_recommendations %}
+                        <tr>
+                            <td><strong>{{ rec.drug_name }}</strong><br><span style="color: var(--muted); font-size: 0.75rem;">{{ rec.drug_class }}</span></td>
+                            <td>{{ rec.gene }}</td>
+                            <td><span class="risk-badge {% if rec.cpic_level.value == 'strong' %}risk-high{% elif rec.cpic_level.value == 'moderate' %}risk-moderate{% else %}risk-low{% endif %}">{{ rec.cpic_level.value | upper }}</span></td>
+                            <td>{{ rec.recommendation }}</td>
+                            <td style="color: var(--muted);">{{ rec.alternatives | join(', ') if rec.alternatives else '—' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if prs_results %}
+        <!-- Polygenic Risk Scores -->
+        <div class="section">
+            <h2>📈 Polygenic Risk Scores</h2>
+            <div class="grid">
+                {% for prs in prs_results %}
+                <div class="card">
+                    <h3>{{ prs.score_name }}</h3>
+                    <div class="value">{{ "%.4f" | format(prs.raw_score) }}</div>
+                    <p style="color: var(--muted); font-size: 0.875rem; margin-top: 0.5rem;">
+                        SNPs used: {{ prs.snps_used }} / {{ prs.snps_available }} ({{ prs.coverage_percent }})
+                        {% if prs.percentile is not none %}&middot; {{ "%.1f" | format(prs.percentile) }}th percentile{% endif %}
+                    </p>
+                    {% if prs.interpretation %}
+                    <p style="color: var(--muted); font-size: 0.875rem; margin-top: 0.5rem;">{{ prs.interpretation }}</p>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if ancestry_result %}
+        <!-- Experimental Ancestry Approximation -->
+        <div class="section">
+            <h2>🌍 Experimental Ancestry Approximation</h2>
+            <p style="color: var(--muted); margin-bottom: 1rem;">
+                Matched {{ ancestry_result.snps_used }} / {{ ancestry_result.snps_available }} ancestry markers
+                ({{ "%.1f" | format(ancestry_result.coverage * 100) }}%).
+                <em>Experimental educational approximation — not comparable to commercial ancestry services.</em>
+            </p>
+            {% if ancestry_svg %}
+            <div class="card">
+                <div id="ancestry-chart" class="chart-container">{{ ancestry_svg }}</div>
+            </div>
+            {% endif %}
+            {% if ancestry_result.populations %}
+            <div class="card" style="margin-top: 1.5rem;">
+                <table class="variant-table">
+                    <thead>
+                        <tr>
+                            <th>Population</th>
+                            <th>Region</th>
+                            <th>Proportion</th>
+                            <th>95% CI</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for pop in ancestry_result.populations %}
+                        {% if pop.proportion >= 0.01 %}
+                        <tr>
+                            <td><strong>{{ pop.population }}</strong></td>
+                            <td>{{ pop.region }}</td>
+                            <td>{{ "%.1f" | format(pop.proportion * 100) }}%</td>
+                            <td style="color: var(--muted);">{{ "%.1f" | format(pop.confidence_low * 100) }}% – {{ "%.1f" | format(pop.confidence_high * 100) }}%</td>
+                        </tr>
+                        {% endif %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+
         <div class="disclaimer">
             <h4>⚠️ Important Disclaimer</h4>
             <p>This analysis is for <strong>educational purposes only</strong> and is NOT medical advice.
@@ -509,8 +639,57 @@ def _build_risk_bar_svg(risk_counts: dict[str, int]) -> Markup:
     return Markup(svg)
 
 
-def generate_html_report(result: AnalysisResult, output_path: Path) -> None:
-    """Generate a self-contained, offline interactive HTML report."""
+def _build_ancestry_bar_svg(ancestry_result: AncestryResult) -> Markup:
+    """Build a self-contained offline SVG horizontal bar chart for ancestry proportions."""
+    pops = [p for p in ancestry_result.populations if p.proportion >= 0.02][:8]
+    if not pops:
+        return Markup(
+            '<svg viewBox="0 0 460 120" width="460" height="120" role="img" '
+            'aria-label="Experimental Ancestry Approximation">'
+            '<text x="230" y="30" text-anchor="middle" fill="#f8fafc" font-size="15" font-weight="600">'
+            "Experimental Ancestry Composition</text>"
+            '<text x="230" y="75" text-anchor="middle" fill="#94a3b8" font-size="13">'
+            "Insufficient ancestry markers matched</text></svg>"
+        )
+
+    row_height = 28
+    top_pad = 44
+    height = top_pad + len(pops) * row_height + 16
+    bar_x = 175.0
+    max_bar_w = 215.0
+
+    rows: list[str] = []
+    for idx, pop in enumerate(pops):
+        y = top_pad + idx * row_height
+        w = max(2.0, pop.proportion * max_bar_w)
+        pct = f"{pop.proportion * 100:.1f}%"
+        rows.append(
+            f'<text x="165" y="{y + 13}" text-anchor="end" fill="#cbd5e1" font-size="12">'
+            f"{escape(pop.population)}</text>"
+            f'<rect x="{bar_x:.1f}" y="{y}" width="{w:.1f}" height="18" rx="4" fill="#3b82f6"/>'
+            f'<text x="{bar_x + w + 8:.1f}" y="{y + 13}" fill="#f8fafc" font-size="12" '
+            f'font-weight="600">{pct}</text>'
+        )
+
+    svg = (
+        f'<svg viewBox="0 0 460 {height}" width="460" height="{height}" role="img" '
+        'aria-label="Experimental Ancestry Approximation">'
+        '<text x="230" y="24" text-anchor="middle" fill="#f8fafc" font-size="15" font-weight="600">'
+        "Experimental Ancestry Composition</text>"
+        + "".join(rows)
+        + "</svg>"
+    )
+    return Markup(svg)
+
+
+def render_html_report(
+    result: AnalysisResult,
+    *,
+    pgx_result: PGxResult | None = None,
+    ancestry_result: AncestryResult | None = None,
+    prs_results: list[PRSResult] | None = None,
+) -> str:
+    """Render a self-contained, offline interactive HTML report as a string."""
     from pydna_analyzer import __version__
 
     category_counts: dict[str, int] = {}
@@ -527,15 +706,39 @@ def generate_html_report(result: AnalysisResult, output_path: Path) -> None:
     env.filters["format_number"] = lambda x: f"{x:,}"
     template = env.from_string(HTML_TEMPLATE)
 
-    html = template.render(
+    ancestry_svg = (
+        _build_ancestry_bar_svg(ancestry_result) if ancestry_result is not None else None
+    )
+
+    return template.render(
         result=result,
         generated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
         version=__version__,
         category_svg=_build_category_donut_svg(category_counts),
         risk_svg=_build_risk_bar_svg(risk_counts),
         category_icons=CATEGORY_ICONS,
+        pgx_result=pgx_result,
+        ancestry_result=ancestry_result,
+        ancestry_svg=ancestry_svg,
+        prs_results=prs_results,
     )
 
+
+def generate_html_report(
+    result: AnalysisResult,
+    output_path: Path,
+    *,
+    pgx_result: PGxResult | None = None,
+    ancestry_result: AncestryResult | None = None,
+    prs_results: list[PRSResult] | None = None,
+) -> None:
+    """Generate a self-contained, offline interactive HTML report file."""
+    html = render_html_report(
+        result,
+        pgx_result=pgx_result,
+        ancestry_result=ancestry_result,
+        prs_results=prs_results,
+    )
     output_path = Path(output_path)
     output_path.write_text(html)
 

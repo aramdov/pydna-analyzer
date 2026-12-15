@@ -6,7 +6,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import Form, HTTPException, UploadFile
+from fastapi import Form, HTTPException, Query, UploadFile
 
 
 @dataclass
@@ -15,6 +15,14 @@ class ResolvedFile:
 
     path: Path
     is_temp: bool
+
+
+@dataclass
+class VCFOptions:
+    """Optional VCF loader query parameters."""
+
+    sample: str | None = None
+    include_filtered: bool = False
 
 
 async def _resolve_input(
@@ -61,7 +69,25 @@ async def resolve_weights_input(
     return await _resolve_input(weights_file, weights_path, ".csv", "weights")
 
 
-def cleanup_temp(resolved: ResolvedFile) -> None:
+async def resolve_optional_weights_input(
+    weights_file: UploadFile | None = None,
+    weights_path: str | None = Form(None),
+) -> ResolvedFile | None:
+    """Resolve optional weights file input, returning None if omitted."""
+    if weights_file is None and weights_path is None:
+        return None
+    return await _resolve_input(weights_file, weights_path, ".csv", "weights")
+
+
+def resolve_vcf_options(
+    sample: str | None = Query(None, description="VCF sample name or 0-based index"),
+    include_filtered: bool = Query(False, description="Include non-PASS VCF variants"),
+) -> VCFOptions:
+    """Resolve optional VCF loader parameters from query string."""
+    return VCFOptions(sample=sample, include_filtered=include_filtered)
+
+
+def cleanup_temp(resolved: ResolvedFile | None) -> None:
     """Remove the temp file if it was created during upload resolution."""
-    if resolved.is_temp and resolved.path.exists():
+    if resolved is not None and resolved.is_temp and resolved.path.exists():
         resolved.path.unlink()

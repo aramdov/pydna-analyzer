@@ -466,3 +466,105 @@ class TestExportToJson:
         moderate_variant = data["variants"]["moderate_priority"][0]
         assert moderate_variant["has_interactions"] is False
         assert moderate_variant["interaction_notes"] == []
+
+
+class TestUnifiedFullGenomeReports:
+    """Tests for unified full-genome HTML and JSON reports."""
+
+    def test_unified_html_and_json_include_pgx_prs_ancestry(
+        self, tmp_path, sample_analysis_result
+    ):
+        from pydna_analyzer.ancestry.estimator import AncestryResult, PopulationResult
+        from pydna_analyzer.pharmacogenomics import (
+            CPICLevel,
+            DrugRecommendation,
+            GeneResult,
+            MetabolizerPhenotype,
+            PGxResult,
+        )
+        from pydna_analyzer.polygenic import PRSResult
+        from pydna_analyzer.reports.html_report import render_html_report
+
+        pgx_res = PGxResult(
+            gene_results=[
+                GeneResult(
+                    gene="CYP2C19",
+                    diplotype="*2/*2",
+                    phenotype=MetabolizerPhenotype.POOR,
+                    activity_score=0.0,
+                    snps_tested=3,
+                    snps_missing=0,
+                    drug_recommendations=[
+                        DrugRecommendation(
+                            drug_name="Clopidogrel",
+                            drug_class="Antiplatelet",
+                            gene="CYP2C19",
+                            phenotype=MetabolizerPhenotype.POOR,
+                            recommendation="Avoid clopidogrel.",
+                            cpic_level=CPICLevel.STRONG,
+                            alternatives=["prasugrel"],
+                        )
+                    ],
+                    interpretation="CYP2C19 *2/*2: Poor Metabolizer.",
+                    confidence="high",
+                )
+            ],
+            total_genes_tested=1,
+            total_snps_tested=3,
+            total_snps_missing=0,
+        )
+        prs_res = PRSResult(
+            score_name="CAD PRS",
+            raw_score=0.42,
+            normalized_score=1.1,
+            percentile=86.4,
+            risk_category="high",
+            snps_used=10,
+            snps_available=12,
+            coverage=10 / 12,
+            interpretation="86th percentile.",
+        )
+        ancestry_res = AncestryResult(
+            populations=[
+                PopulationResult(
+                    population="Northern European",
+                    region="Europe",
+                    proportion=0.85,
+                    confidence_low=0.75,
+                    confidence_high=0.95,
+                )
+            ],
+            snps_used=80,
+            snps_available=115,
+            coverage=80 / 115,
+            log_likelihood=-42.0,
+            convergence=True,
+            top_regions={"Europe": 0.85},
+            interpretation="Predominantly Northern European.",
+        )
+
+        html = render_html_report(
+            sample_analysis_result,
+            pgx_result=pgx_res,
+            ancestry_result=ancestry_res,
+            prs_results=[prs_res],
+        )
+        assert "<script src=" not in html
+        assert "Pharmacogenomics" in html
+        assert "Clopidogrel" in html
+        assert "CAD PRS" in html
+        assert "Northern European" in html
+        assert 'id="ancestry-chart"' in html
+
+        json_out = tmp_path / "unified.json"
+        export_to_json(
+            sample_analysis_result,
+            json_out,
+            pgx_result=pgx_res,
+            ancestry_result=ancestry_res,
+            prs_results=[prs_res],
+        )
+        data = json.loads(json_out.read_text())
+        assert data["pharmacogenomics"]["gene_results"][0]["gene"] == "CYP2C19"
+        assert data["ancestry"]["experimental"] is True
+        assert data["prs"][0]["score_name"] == "CAD PRS"

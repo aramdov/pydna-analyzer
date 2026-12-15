@@ -356,6 +356,13 @@ class VCFLoader(BaseLoader):
 
         if self.sample in sample_names:
             return 9 + sample_names.index(self.sample)
+        if self.sample.isdigit():
+            idx = int(self.sample)
+            if 0 <= idx < len(sample_names):
+                return 9 + idx
+            raise ValueError(
+                f"Sample index {idx} out of range (file has {len(sample_names)} samples)"
+            )
         raise ValueError(f"Sample '{self.sample}' not found. Available samples: {sample_names}")
 
     def _parse_data_row(

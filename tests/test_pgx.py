@@ -380,3 +380,16 @@ class TestDrugRecommendationDatabase:
     def test_cpic_levels_are_valid(self):
         for rec in DRUG_RECOMMENDATIONS:
             assert isinstance(rec.cpic_level, CPICLevel)
+
+    def test_submodule_imports_are_backwards_compatible(self):
+        from pydna_analyzer.pharmacogenomics.analyzer import PGxAnalyzer as SubAnalyzer
+        from pydna_analyzer.pharmacogenomics.database import (
+            GENE_DEFINITIONS as SUB_GENES,
+        )
+        from pydna_analyzer.pharmacogenomics.models import (
+            MetabolizerPhenotype as SubPhenotype,
+        )
+
+        assert SubAnalyzer is PGxAnalyzer
+        assert SUB_GENES is GENE_DEFINITIONS
+        assert SubPhenotype is MetabolizerPhenotype
