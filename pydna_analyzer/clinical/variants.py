@@ -12,12 +12,12 @@ Categories:
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel
 
 
-class RiskLevel(str, Enum):
+class RiskLevel(StrEnum):
     """Risk level classifications."""
     NORMAL = "normal"
     LOW = "low"
@@ -27,14 +27,14 @@ class RiskLevel(str, Enum):
     UNKNOWN = "unknown"
 
 
-class EvidenceLevel(str, Enum):
+class EvidenceLevel(StrEnum):
     """Evidence strength for clinical associations."""
     STRONG = "strong"
     MODERATE = "moderate"
     LIMITED = "limited"
 
 
-class Category(str, Enum):
+class Category(StrEnum):
     """Clinical variant categories."""
     CARDIOVASCULAR = "cardiovascular"
     METABOLIC = "metabolic"

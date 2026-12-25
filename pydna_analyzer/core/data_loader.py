@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import gzip
 from abc import ABC, abstractmethod
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 
 import pandas as pd
@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, PrivateAttr
 STANDARD_COLUMNS = ["rsid", "chromosome", "position", "allele1", "allele2", "genotype"]
 
 
-class DataFormat(str, Enum):
+class DataFormat(StrEnum):
     """Supported DNA data file formats."""
 
     ANCESTRY_DNA = "ancestrydna"

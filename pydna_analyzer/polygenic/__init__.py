@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 
 import pandas as pd
@@ -18,7 +18,7 @@ from pydna_analyzer.core.data_loader import DNADataset
 from pydna_analyzer.core.genotypes import is_palindromic, normalize_genotype, reverse_complement
 
 
-class PRSNormalization(str, Enum):
+class PRSNormalization(StrEnum):
     """Normalization methods for PRS."""
 
     RAW = "raw"  # Raw weighted sum

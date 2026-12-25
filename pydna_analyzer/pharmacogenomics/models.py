@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 
-class MetabolizerPhenotype(str, Enum):
+class MetabolizerPhenotype(StrEnum):
     """Predicted metabolizer phenotype based on CPIC guidelines."""
 
     POOR = "Poor Metabolizer"
@@ -24,7 +24,7 @@ class MetabolizerPhenotype(str, Enum):
     LOW_ACTIVITY = "Low Activity"
 
 
-class CPICLevel(str, Enum):
+class CPICLevel(StrEnum):
     """CPIC recommendation strength level."""
 
     STRONG = "strong"

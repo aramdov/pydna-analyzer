@@ -9,7 +9,7 @@ APOE alleles:
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 from typing import TYPE_CHECKING, TypedDict
 
 from pydantic import BaseModel
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from pydna_analyzer.core.data_loader import DNADataset
 
 
-class APOEAllele(str, Enum):
+class APOEAllele(StrEnum):
     """APOE allele types."""
 
     E2 = "e2"
